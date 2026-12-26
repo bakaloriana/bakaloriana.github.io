@@ -355,26 +355,55 @@
   }
 
   /* ---------------- سجل التعديلات ---------------- */
+  function warnBar(msg) {
+    const content = document.getElementById('content');
+    if (!content) { toast(msg, 'err'); return; }
+    const old = document.getElementById('warn-bar');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.id = 'warn-bar';
+    el.className = 'alert warn small';
+    el.style.marginBottom = '12px';
+    el.textContent = msg;
+    content.insertBefore(el, content.firstChild);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 9000);
+  }
+
   async function logAction(action, target, before, after, note) {
+    // byUid و byEmail لازم يطابقوا التوكن بالحرف — القواعد بتقارنهم بـ
+    // request.auth.uid و request.auth.token.email.lower().
+    const c = API.claims();
+    const byUid = c.user_id || c.sub || (state.session && state.session.uid) || '';
+    const byEmail = String(c.email || (state.session && state.session.email) || '').toLowerCase();
     const now = new Date();
-    const fields = {
+    const base = {
       at: now.toISOString(),
       atMs: now.getTime(),
-      byUid: state.session.uid,
-      byEmail: (state.session.email || '').toLowerCase(),
+      byUid: byUid,
+      byEmail: byEmail,
       role: role(),
-      action: action,
+      action: action
+    };
+    const full = Object.assign({}, base, {
       targetUid: target && target.uid ? target.uid : '',
       targetAlias: target && target.alias ? target.alias : '',
       targetPublicId: target && target.uid ? publicIdOf(target.uid) : '',
       before: before ? JSON.stringify(before) : '',
       after: after ? JSON.stringify(after) : '',
       note: note || ''
-    };
+    });
     try {
-      await API.create('admin_log', fields);
+      await API.create('admin_log', full);
+      return true;
     } catch (e) {
-      toast('التعديل تم، بس السجل مالوش صلاحية كتابة: ' + (e.message || ''), 'err');
+      // إعادة محاولة هادية بالحقول الأساسية بس
+      try {
+        await API.create('admin_log', base);
+        return true;
+      } catch (e2) {
+        warnBar('العملية تمت، بس سطر السجل مش اتكتب. لو بتتكرر: اتأكد إن كتلة قواعد اللوحة اتلصقت كاملة (فيها match /admin_log).');
+        return false;
+      }
     }
   }
 
@@ -484,6 +513,7 @@
     confirmDialog: confirmDialog,
     registerRoute: registerRoute,
     logAction: logAction,
+    warnBar: warnBar,
     publicIdOf: publicIdOf,
     aliasKeyOf: aliasKeyOf,
     planState: planState,

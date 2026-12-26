@@ -284,6 +284,8 @@
     }
 
     host.querySelector('#act-go').addEventListener('click', async () => {
+      // ضغطتين ورا بعض (خصوصًا لو ظهر تحذير) ميعملوش تمديد مرتين
+      if (st.lastWriteAt && Date.now() - st.lastWriteAt < 1200) return;
       const t = targetDate(f, st.duration, st.custom);
       if (!t) { BK.toast('اختار تاريخ.', 'err'); return; }
       const btn = host.querySelector('#act-go');
@@ -298,6 +300,7 @@
           isPlus ? 'تمديد ' + durationLabel(st.duration) : durationLabel(st.duration));
         f.plan = 'plus';
         f.planExpiry = t;
+        st.lastWriteAt = Date.now();
         BK.toast(isPlus ? 'اتمدد لحد ' + BK.fmtDate(t) : 'اتفعّل بلس لحد ' + BK.fmtDate(t), 'ok');
         renderCard();
       } catch (e) {

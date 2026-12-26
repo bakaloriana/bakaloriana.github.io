@@ -147,6 +147,21 @@
     return true;
   }
 
+  /** مطالبات التوكن الحالي (email / user_id) — دي اللي القواعد بتشوفها بالحرف. */
+  function claims() {
+    if (!session || !session.idToken) return {};
+    try {
+      const part = String(session.idToken).split('.')[1];
+      if (!part) return {};
+      let b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    } catch (_) { return {}; }
+  }
+
   /* ---------------- Firestore ---------------- */
   const S = (v) => ({ stringValue: v == null ? '' : String(v) });
   const I = (v) => ({ integerValue: String(Math.round(Number(v) || 0)) });
@@ -306,6 +321,7 @@
     saveSession: saveSession,
     clearSession: clearSession,
     getSession: () => session,
+    claims: claims,
     signIn: signIn,
     refresh: refresh,
     sendPasswordReset: sendPasswordReset,
