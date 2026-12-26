@@ -3,5 +3,5 @@
 window.ADMIN_CONFIG = {
   projectId: 'baka1oriana-app',
   apiKey: 'AIzaSyAIM4pY5cAmPdYqoCB3LjJHxWhtNcXvHJU',
-  panelVersion: '1.0.0'
+  panelVersion: '1.1'
 };

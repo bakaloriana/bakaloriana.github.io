@@ -193,13 +193,15 @@
 
   function renderNav() {
     const nav = document.getElementById('nav');
+    const ver = (window.ADMIN_CONFIG && window.ADMIN_CONFIG.panelVersion) || '';
     nav.innerHTML = visibleRoutes().map((r) =>
       '<button class="nav-item' + (r.id === state.route ? ' active' : '') + '" data-route="' + r.id + '">' +
         icon(r.icon) + '<span>' + esc(r.title) + '</span>' +
       '</button>'
     ).join('') +
     '<div class="nav-sep"></div>' +
-    '<button class="nav-item" id="nav-logout">' + icon('logout') + '<span>تسجيل الخروج</span></button>';
+    '<button class="nav-item" id="nav-logout">' + icon('logout') + '<span>تسجيل الخروج</span></button>' +
+    (ver ? '<div class="small muted" style="padding:10px 12px 4px;font-size:11.5px">إصدار اللوحة ' + esc(ver) + '</div>' : '');
     nav.querySelectorAll('[data-route]').forEach((b) => {
       b.addEventListener('click', () => go(b.getAttribute('data-route')));
     });
@@ -401,7 +403,22 @@
         await API.create('admin_log', base);
         return true;
       } catch (e2) {
-        warnBar('العملية تمت، بس سطر السجل مش اتكتب. لو بتتكرر: اتأكد إن كتلة قواعد اللوحة اتلصقت كاملة (فيها match /admin_log).');
+        // تشخيص: لو القراءة نفسها مرفوضة → الكوليكشن مش في القواعد المنشورة.
+        // لو القراءة شغالة والكتابة لأ → القاعدة موجودة والحقول هي المرفوضة.
+        let diag = 'unknown';
+        try {
+          await API.list('admin_log', { pageSize: 1 });
+          diag = 'readable';
+        } catch (e3) {
+          diag = (e3 && e3.status === 403) ? 'missing' : 'error';
+        }
+        if (diag === 'missing') {
+          warnBar('سطر السجل مش بيتكتب: قواعد admin_log مش موجودة في القواعد المنشورة. الصق ملف القواعد كامل (rules_v7.txt) — الكتلة بتتقطع في اللصق لو اتنسخت بالإيد من الموبايل.');
+        } else if (diag === 'readable') {
+          warnBar('سطر السجل مش بيتكتب رغم إن القاعدة موجودة — الحقول (byUid/byEmail) هي المرفوضة. ابعتها ليا وأنا أظبطها.');
+        } else {
+          warnBar('سطر السجل مش بيتكتب، ومقدرتش أحدد السبب (مشكلة اتصال). العملية نفسها تمت.');
+        }
         return false;
       }
     }
