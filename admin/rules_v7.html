@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0B1730">
 <title>قواعد Firestore v7 — بكالوريانا</title>
+<link rel="icon" type="image/png" href="assets/img/favicon.png">
 <style>
   @font-face { font-family: 'Tajawal'; src: url('assets/fonts/Tajawal-Regular.ttf') format('truetype'); font-weight: 400; }
   @font-face { font-family: 'Tajawal'; src: url('assets/fonts/Tajawal-Bold.ttf') format('truetype'); font-weight: 700; }
@@ -399,8 +400,8 @@ service cloud.firestore {
 </main>
 <script>
   var text = document.getElementById('code').textContent;
-  var status = document.getElementById('status');
-  function done() { status.textContent = 'اتنسخ ✓'; status.className = 'ok'; }
+  var statusEl = document.getElementById('status');
+  function done() { statusEl.textContent = 'اتنسخ ✓'; statusEl.className = 'ok'; }
   function fallback() {
     var ta = document.createElement('textarea');
     ta.value = text;
@@ -408,10 +409,11 @@ service cloud.firestore {
     document.body.appendChild(ta);
     ta.select();
     try { document.execCommand('copy'); done(); }
-    catch (e) { status.textContent = 'مش قادر أنسخ — افتح النص الخام'; }
+    catch (e) { statusEl.textContent = 'مش قادر أنسخ — افتح النص الخام'; }
     ta.remove();
   }
   document.getElementById('copy').addEventListener('click', function () {
+    statusEl.textContent = 'بنسخ…';
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(done, fallback);
     } else { fallback(); }
