@@ -1,0 +1,346 @@
+// Bakaloriana Firestore rules v7 — v5 + لوحة الإدارة + تأمين الإنشاء.
+// الأساس: firestore_rules_v5.txt (كوميت e5e9d77، 25 ديسمبر 2026) — آخر ملف في الريبو.
+// v7 = v5 زي ما هو، + حاجتين بس:
+//   ١) كتلة لوحة الإدارة (admins / admin_invites / user_flags / admin_log / config
+//      + سماح للأدمن بكتابة plan و planExpiry على users بس).
+//   ٢) حساب جديد ما يبدأش بلس (plan=plus ممنوعة وقت الإنشاء).
+// انشر الملف كله في Firebase Console ← Firestore Database ← Rules ← Publish.
+// ملاحظة: لو النسخة المنشورة عندك (v6) فيها تعديلات مش موجودة في v5، الصق
+// كتلة لوحة الإدارة بس (rules_patch.txt) بدل الملف ده.
+// Publish this WHOLE file in Firebase Console -> Firestore Database ->
+// Rules -> Publish, replacing v4. Until published, the v4 holes stay
+// open; the 2.5.6 app works under both v4 and v5.
+//
+// Changes vs v4 (email / points / alias only):
+// 1. Email leak closed: usernames.authEmail may ONLY be the synthetic
+//    <aliasKey>@users.bakaloriana.app address (predictable from the
+//    name). A real recovery email can no longer be stored, and the
+//    owner may delete a previously stored one. usernames get is now
+//    owner-only (the app no longer looks emails up by name; students
+//    who registered with a recovery email sign in by email).
+// 2. Points loop closed: solved docs can no longer be deleted, so a
+//    point cannot be re-earned by delete + re-create. Orphan solved /
+//    test_attempts markers after account deletion hold only ids, no
+//    personal data. Question-id shape is also enforced.
+// 3. Alias impersonation closed: changing alias/aliasLower requires
+//    the reservation doc to carry exactly that alias for this uid;
+//    a new reservation must match the profile alias in the same commit.
+//
+// Everything else is v4 unchanged (state sync, participant counts).
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function validPair(year, track) {
+      return (year == 'y1' && track == 'loria')
+        || (year == 'y2' && track in ['business', 'engineering', 'arts', 'medical'])
+        || (year == 'y3' && track in ['aric', 'sinc', 'mathic']);
+    }
+    function validUser(d) {
+      return d.keys().hasAll(['alias', 'aliasLower', 'year', 'track', 'groupKey',
+                              'points', 'weeklyPoints', 'weekId',
+                              'lastQuestionId', 'updatedAt'])
+        && d.keys().hasOnly(['alias', 'aliasLower', 'year', 'track', 'groupKey',
+                             'points', 'weeklyPoints', 'weekId',
+                             'lastQuestionId', 'updatedAt',
+                             'plan', 'planExpiry'])
+        // Subscription fields are set by the console only and are optional:
+        // an account without them is simply free, and every create and
+        // points update the app makes (which never sends them) still passes.
+        && (!('plan' in d) || d.plan in ['free', 'plus'])
+        && (!('planExpiry' in d)
+            || (d.planExpiry is string && d.planExpiry.size() <= 32))
+        && d.alias is string && d.alias.size() >= 3 && d.alias.size() <= 24
+        && d.aliasLower is string
+        && d.aliasLower.matches('^[a-z0-9_-]{3,56}$')
+        && validPair(d.year, d.track)
+        && d.groupKey == d.year + '_' + d.track
+        && d.points is int && d.points >= 0
+        && d.weeklyPoints is int && d.weeklyPoints >= 0
+        && d.weekId is string && d.weekId.matches('^[0-9]{6}$')
+        && d.lastQuestionId is string && d.lastQuestionId.size() <= 128
+        && d.updatedAt is string && d.updatedAt.size() <= 32;
+    }
+
+    // Name reservation: one document per name key, owner-only.
+    // v5: get is owner-only and authEmail, when present, must be the
+    // synthetic alias address. In v4 get was public and authEmail held
+    // real recovery emails, harvestable in bulk via users.list keys.
+    match /usernames/{aliasKey} {
+      allow get: if signedIn() && resource.data.uid == request.auth.uid;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['uid', 'alias', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'alias', 'updatedAt', 'authEmail'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.alias is string
+        && request.resource.data.alias.size() >= 3
+        && request.resource.data.alias.size() <= 24
+        && request.resource.data.updatedAt is string
+        && (!('authEmail' in request.resource.data)
+            || request.resource.data.authEmail
+                 == aliasKey + '@users.bakaloriana.app')
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.aliasLower == aliasKey
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.alias
+             == request.resource.data.alias;
+      // Owner may only remove authEmail (cleaning a real recovery email
+      // stored before v5) or set it to the synthetic alias address.
+      // uid and alias can never change here.
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.alias == resource.data.alias
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['authEmail', 'updatedAt'])
+        && (!('authEmail' in request.resource.data)
+            || request.resource.data.authEmail
+                 == aliasKey + '@users.bakaloriana.app')
+        && request.resource.data.updatedAt is string;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Student profile + points. Signed-in students can read for the leaderboard;
+    // no email is stored here. Only the owner can write, and points can only
+    // increase by exactly 1 together with a brand-new solved-question document.
+    match /users/{uid} {
+      function pointsOk() {
+        return (
+          request.resource.data.points == resource.data.points
+          && request.resource.data.lastQuestionId == resource.data.lastQuestionId
+          && (
+            (request.resource.data.weekId == resource.data.weekId
+             && request.resource.data.weeklyPoints == resource.data.weeklyPoints)
+            || (request.resource.data.weekId != resource.data.weekId
+                && request.resource.data.weeklyPoints == 0)
+          )
+        ) || (
+          request.resource.data.points == resource.data.points + 1
+          && request.resource.data.lastQuestionId != ''
+          && !exists(/databases/$(database)/documents/users/$(uid)/solved/$(request.resource.data.lastQuestionId))
+          && existsAfter(/databases/$(database)/documents/users/$(uid)/solved/$(request.resource.data.lastQuestionId))
+          && getAfter(/databases/$(database)/documents/users/$(uid)/solved/$(request.resource.data.lastQuestionId)).data.questionId
+               == request.resource.data.lastQuestionId
+          && getAfter(/databases/$(database)/documents/users/$(uid)/solved/$(request.resource.data.lastQuestionId)).data.weekId
+               == request.resource.data.weekId
+          && (
+            (request.resource.data.weekId == resource.data.weekId
+             && request.resource.data.weeklyPoints == resource.data.weeklyPoints + 1)
+            || (request.resource.data.weekId != resource.data.weekId
+                && request.resource.data.weeklyPoints == 1)
+          )
+        );
+      }
+
+      allow get, list: if signedIn();
+      allow create: if isOwner(uid)
+        && validUser(request.resource.data)
+        && request.resource.data.points == 0
+        && request.resource.data.weeklyPoints == 0
+        && request.resource.data.lastQuestionId == ''
+        // (v7) حساب جديد ما يبدأش بلس: بلس بتتفعّل من لوحة الإدارة بعد الإنشاء بس.
+        && (!('plan' in request.resource.data) || request.resource.data.plan == 'free')
+        && (!('planExpiry' in request.resource.data)
+            || request.resource.data.planExpiry == '')
+        && existsAfter(/databases/$(database)/documents/usernames/$(request.resource.data.aliasLower))
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.aliasLower)).data.uid == uid
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.aliasLower)).data.alias
+             == request.resource.data.alias;
+      allow update: if isOwner(uid)
+        && validUser(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['alias', 'aliasLower', 'year', 'track', 'groupKey',
+                       'points', 'weeklyPoints', 'weekId',
+                       'lastQuestionId', 'updatedAt'])
+        && pointsOk()
+        && (
+          (
+            request.resource.data.aliasLower == resource.data.aliasLower
+            && request.resource.data.alias == resource.data.alias
+          )
+          || (
+            existsAfter(/databases/$(database)/documents/usernames/$(request.resource.data.aliasLower))
+            && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.aliasLower)).data.uid == uid
+            && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.aliasLower)).data.alias
+                 == request.resource.data.alias
+          )
+        );
+      // Account deletion: owner may delete own profile (app deletes
+      // solved docs and the name reservation in the same flow).
+      allow delete: if isOwner(uid);
+
+      // Cross-device student state (progress, mistakes, badges, favourites).
+      // One document per piece, owner-only. The app owns the JSON format, so
+      // only the shape and a size ceiling are enforced here.
+      match /state/{docId} {
+        allow get, list: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && docId.matches('^(progress_[0-9]+|progress_count|mistakes_[0-9]+|achievements|favourites|summary)$')
+          && request.resource.data.keys().hasAll(['json', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['json', 'updatedAt'])
+          && request.resource.data.json is string
+          && request.resource.data.json.size() <= 900000
+          && request.resource.data.updatedAt is string
+          && request.resource.data.updatedAt.size() <= 32;
+        allow delete: if isOwner(uid);
+      }
+
+      // First-correct evidence: owner-only, create-only, must match the
+      // +1 point update in the same commit.
+      match /solved/{questionId} {
+        allow get, list: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && request.resource.data.keys().hasAll(['questionId', 'weekId', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['questionId', 'weekId', 'createdAt'])
+          && request.resource.data.questionId == questionId
+          && questionId.matches('^[a-z0-9_]{4,64}$')
+          && request.resource.data.weekId is string
+          && request.resource.data.weekId.matches('^[0-9]{6}$')
+          && request.resource.data.createdAt is string
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.lastQuestionId == questionId
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.points
+               == get(/databases/$(database)/documents/users/$(uid)).data.points + 1;
+        allow update: if false;
+        // No delete (v5): deleting solved reopened the points loop
+        // (create +1, delete, repeat). Markers hold only ids/week.
+        allow delete: if false;
+      }
+      // First-finish marker per test, for participant counts (v4).
+      match /test_attempts/{testId} {
+        allow get, list: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && request.resource.data.keys().hasAll(['testId', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['testId', 'createdAt'])
+          && request.resource.data.testId == testId
+          && request.resource.data.createdAt is string
+          && existsAfter(/databases/$(database)/documents/test_stats/$(testId));
+        allow update: if false;
+        // No delete: deleting the marker would let a student re-create it
+        // and inflate the participant count. The marker holds only
+        // testId/createdAt, so an orphan after account deletion is harmless.
+        allow delete: if false;
+      }
+    }
+
+    // Aggregate participant count per test (v4). Signed-in students read
+    // it; it can only move by +1 together with the student's own new
+    // test_attempts marker, so nobody can inflate it.
+    match /test_stats/{testId} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['testId', 'participants', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['testId', 'participants', 'updatedAt'])
+        && request.resource.data.testId == testId
+        && request.resource.data.participants == 1
+        && request.resource.data.updatedAt is string
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/test_attempts/$(testId))
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/test_attempts/$(testId));
+      allow update: if signedIn()
+        && request.resource.data.keys().hasAll(['testId', 'participants', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['testId', 'participants', 'updatedAt'])
+        && request.resource.data.testId == resource.data.testId
+        && request.resource.data.participants == resource.data.participants + 1
+        && request.resource.data.updatedAt is string
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/test_attempts/$(testId))
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/test_attempts/$(testId));
+      allow delete: if false;
+    }
+
+    // ===== لوحة الإدارة (bakaloriana.github.io/admin) =====
+    // الأدمنز بيتعرفوا من مستند admins/{uid}. الدور: owner / admin / support.
+    function pnlEmail() {
+      return request.auth != null && request.auth.token.email != null
+        ? request.auth.token.email.lower() : '';
+    }
+    function pnlAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function pnlData() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+    function pnlActive() {
+      // المستند اللي بيتعمل بإيد المالك من Console ممكن يكون فيه role بس؛
+      // غياب active معناه مفعّل. الإيقاف الصريح هو active == false.
+      return pnlAdmin()
+        && (!('active' in pnlData()) || pnlData().active == true);
+    }
+    function pnlRole() { return pnlActive() ? pnlData().role : ''; }
+    function pnlOwner() { return pnlRole() == 'owner'; }
+    function pnlManager() { return pnlRole() in ['owner', 'admin']; }
+    function pnlStaff() { return pnlRole() in ['owner', 'admin', 'support']; }
+
+    match /admins/{uid} {
+      // كل أدمن يقرأ مستنده، والأدمنز النشطين يشوفوا القايمة (لصفحة الأدمنز).
+      allow get: if request.auth != null && (request.auth.uid == uid || pnlActive());
+      allow list: if pnlActive();
+      // أول دخول بعد الدعوة: المستخدم بيعمل مستنده بنفسه من الدعوة بالإيميل.
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && pnlEmail() != ''
+        && exists(/databases/$(database)/documents/admin_invites/$(pnlEmail()))
+        && get(/databases/$(database)/documents/admin_invites/$(pnlEmail())).data.email == pnlEmail()
+        && get(/databases/$(database)/documents/admin_invites/$(pnlEmail())).data.role == request.resource.data.role
+        && request.resource.data.keys().hasOnly(['uid','email','name','role','active','createdAt','createdBy','lastSeenAt'])
+        && request.resource.data.email == pnlEmail()
+        && request.resource.data.role in ['owner','admin','support']
+        && request.resource.data.active == true;
+      // المالك بيعدّل أي أدمن؛ والأدمن بيسجّل آخر ظهور لنفسه بس.
+      allow update: if pnlOwner()
+        || (request.auth != null && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt']));
+      allow delete: if pnlOwner() && uid != request.auth.uid;
+    }
+
+    match /admin_invites/{emailKey} {
+      allow get: if pnlActive() || (request.auth != null && pnlEmail() == emailKey);
+      allow list: if pnlActive();
+      allow create, update: if pnlOwner();
+      allow delete: if pnlOwner() || (request.auth != null && pnlEmail() == emailKey);
+    }
+
+    match /users/{uid} {
+      // اللوحة بتكتب plan و planExpiry بس — ومش بتلمس أي حقل تاني.
+      allow update: if pnlStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plan','planExpiry'])
+        && request.resource.data.plan in ['free','plus']
+        && request.resource.data.planExpiry is string
+        && request.resource.data.planExpiry.size() <= 32;
+    }
+
+    // أعلام الحساب (الإيقاف) — منفصلة عن users عشان مفاتيح users ثابتة في القواعد.
+    match /user_flags/{uid} {
+      allow get: if (request.auth != null && request.auth.uid == uid) || pnlStaff();
+      allow list: if pnlStaff();
+      allow create, update, delete: if pnlManager();
+    }
+
+    // سجل التعديلات: إضافة بس، ومفيش تعديل ولا حذف.
+    match /admin_log/{entry} {
+      allow create: if pnlActive()
+        && request.resource.data.byUid == request.auth.uid
+        && request.resource.data.byEmail == pnlEmail();
+      allow get, list: if pnlActive();
+      allow update, delete: if false;
+    }
+
+    match /config/{docId} {
+      // التطبيق بيقرا config/app بالـ API key من غير تسجيل دخول.
+      allow get: if docId == 'app';
+      allow list: if false;
+      allow write: if pnlManager();
+    }
+    // ===== نهاية كتلة لوحة الإدارة =====
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
