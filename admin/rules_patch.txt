@@ -1,0 +1,169 @@
+# مساهمة قواعد Firestore — لوحة الإدارة
+
+> **متلصقش الكتلة دي على طول.** الأول اتأكد إنك بتلصقها في الملف المنشور عندك (v6).
+> لو بعتّلي نص v6، هرجّعلك الملف كامل جاهز للصق بدل ما تلزق كتلة جوّه ملف.
+
+## فين تتلصق
+
+Firebase Console ← Firestore Database ← Rules ← **جوّه** البلوك ده:
+
+```
+service cloud.firestore {
+  match /databases/{database}/documents {
+    ... القواعد المنشورة عندك (v6) ...
+
+    // ← الكتلة بتت لصق هنا، قبل آخر match /{document=**}
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+```
+
+كل الدوال (`pnl…`) لازم تكون جوّه `match /databases/{database}/documents` — مش برّاه.
+الترتيب مش مهم: Firestore بتجمع كل `allow` على نفس المسار بـ OR، فأي `allow` بيفتح مش بيقفل حاجة تانية.
+
+---
+
+## الكتلة (انسخ من السطر اللي تحت ده لآخر القسم)
+
+```
+    // ===== لوحة الإدارة (bakaloriana.github.io/admin) =====
+    // الأدمنز بيتعرفوا من مستند admins/{uid}. الدور: owner / admin / support.
+    function pnlEmail() {
+      return request.auth != null && request.auth.token.email != null
+        ? request.auth.token.email.lower() : '';
+    }
+    function pnlAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function pnlData() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+    function pnlActive() {
+      // المستند اللي بيتعمل بإيد المالك من Console ممكن يكون فيه role بس؛
+      // غياب active معناه مفعّل. الإيقاف الصريح هو active == false.
+      return pnlAdmin()
+        && (!('active' in pnlData()) || pnlData().active == true);
+    }
+    function pnlRole() { return pnlActive() ? pnlData().role : ''; }
+    function pnlOwner() { return pnlRole() == 'owner'; }
+    function pnlManager() { return pnlRole() in ['owner', 'admin']; }
+    function pnlStaff() { return pnlRole() in ['owner', 'admin', 'support']; }
+
+    match /admins/{uid} {
+      // كل أدمن يقرأ مستنده، والأدمنز النشطين يشوفوا القايمة (لصفحة الأدمنز).
+      allow get: if request.auth != null && (request.auth.uid == uid || pnlActive());
+      allow list: if pnlActive();
+      // أول دخول بعد الدعوة: المستخدم بيعمل مستنده بنفسه من الدعوة بالإيميل.
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && pnlEmail() != ''
+        && exists(/databases/$(database)/documents/admin_invites/$(pnlEmail()))
+        && get(/databases/$(database)/documents/admin_invites/$(pnlEmail())).data.email == pnlEmail()
+        && get(/databases/$(database)/documents/admin_invites/$(pnlEmail())).data.role == request.resource.data.role
+        && request.resource.data.keys().hasOnly(['uid','email','name','role','active','createdAt','createdBy','lastSeenAt'])
+        && request.resource.data.email == pnlEmail()
+        && request.resource.data.role in ['owner','admin','support']
+        && request.resource.data.active == true;
+      // المالك بيعدّل أي أدمن؛ والأدمن بيسجّل آخر ظهور لنفسه بس.
+      allow update: if pnlOwner()
+        || (request.auth != null && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt']));
+      allow delete: if pnlOwner() && uid != request.auth.uid;
+    }
+
+    match /admin_invites/{emailKey} {
+      allow get: if pnlActive() || (request.auth != null && pnlEmail() == emailKey);
+      allow list: if pnlActive();
+      allow create, update: if pnlOwner();
+      allow delete: if pnlOwner() || (request.auth != null && pnlEmail() == emailKey);
+    }
+
+    match /users/{uid} {
+      // اللوحة بتكتب plan و planExpiry بس — ومش بتلمس أي حقل تاني.
+      allow update: if pnlStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plan','planExpiry'])
+        && request.resource.data.plan in ['free','plus']
+        && request.resource.data.planExpiry is string
+        && request.resource.data.planExpiry.size() <= 32;
+    }
+
+    // أعلام الحساب (الإيقاف) — منفصلة عن users عشان مفاتيح users ثابتة في القواعد.
+    match /user_flags/{uid} {
+      allow get: if (request.auth != null && request.auth.uid == uid) || pnlStaff();
+      allow list: if pnlStaff();
+      allow create, update, delete: if pnlManager();
+    }
+
+    // سجل التعديلات: إضافة بس، ومفيش تعديل ولا حذف.
+    match /admin_log/{entry} {
+      allow create: if pnlActive()
+        && request.resource.data.byUid == request.auth.uid
+        && request.resource.data.byEmail == pnlEmail();
+      allow get, list: if pnlActive();
+      allow update, delete: if false;
+    }
+
+    match /config/{docId} {
+      // التطبيق بيقرا config/app بالـ API key من غير تسجيل دخول.
+      allow get: if docId == 'app';
+      allow list: if false;
+      allow write: if pnlManager();
+    }
+    // ===== نهاية كتلة لوحة الإدارة =====
+```
+
+---
+
+## شرح سطر لكل إضافة
+
+| الإضافة | بتعمل إيه بالظبط |
+|---|---|
+| `pnlEmail()` | بترجّع إيميل المستخدم بحروف صغيرة، أو فاضي لو مش مسجّل. |
+| `pnlAdmin()` | بتشوف هل فيه مستند `admins/{uid}` للحساب ده. |
+| `pnlData()` | بتقرا مستند الأدمن بتاع الحساب الحالي. |
+| `pnlActive()` | أدمن **ومفعّل**: `active` ناقص = مفعّل، و`active == false` = موقوف. |
+| `pnlRole()` | الدور: `owner` / `admin` / `support`، أو فاضي. |
+| `pnlOwner()` / `pnlManager()` / `pnlStaff()` | اختصارات: مالك / مالك+أدمن / مالك+أدمن+دعم. |
+| `match /admins/{uid}` | كل أدمن يقرأ مستنده، والقايمة للأدمنز بس، والتعديل للمالك بس. |
+| `allow create` في `admins` | بتخلي الدعوة بالإيميل تشتغل: أول دخول للمدعو بيعمل مستنده من الدعوة (نفس الدور، ونفس الإيميل، ومفعّل). |
+| `allow update` (سطر `lastSeenAt`) | الأدمن بيسجّل «آخر ظهور» لنفسه بس — مش بيقدر يغيّر دوره. |
+| `allow delete` في `admins` | المالك يحذف أدمن، ومش يقدر يحذف نفسه (حماية آخر مالك). |
+| `match /admin_invites/{emailKey}` | دعوة بالإيميل: المالك بس بيكتبها، والمدعو بيقرا دعوته هو. |
+| `match /users/{uid}` update | اللوحة تكتب `plan` و`planExpiry` بس، وقيمهم محدودة (`free`/`plus` و نص ≤ 32 حرف). **مفيش أي حقل تاني**، والنقاط والتقدم وكل حاجة تانية مقفولة على اللوحة. |
+| `match /user_flags/{uid}` | مستند صغير للإيقاف، منفصل عن `users` عشان قواعد التطبيق بتقفل مفاتيح `users` على قايمة ثابتة. |
+| `match /admin_log/{entry}` | كل عملية إدارية تتسجل؛ `byUid` و`byEmail` لازم يطابقوا اللي بيكتب، ومفيش تعديل أو حذف للسجل. |
+| `match /config/{docId}` | `config/app` يبقى مقروء للكل (نفس القيم اللي بتظهر في التطبيق أصلًا: رقم الدعم، الخطط، أرقام التحويل)، والكتابة للمالك والأدمن بس. |
+
+**مهم:** السطر `allow get: if docId == 'app'` بيفتح `config/app` للقراءة العامة. ده اللي بيخلي إعدادات اللوحة تشتغل في التطبيق؛ من غيره التطبيق بيكمّل بقيم الكود (الوضع الحالي).
+
+---
+
+## اختياري: الإيقاف يمنع الكتابة فعلًا
+
+من غير ده، «إيقاف الحساب» بيتسجل في اللوحة وبس، والتطبيق مش بيتأثر.
+عشان الإيقاف يبقى له أثر، ضيف الدالة دي مع الكتلة اللي فوق:
+
+```
+    function pnlSuspended(uid) {
+      return exists(/databases/$(database)/documents/user_flags/$(uid))
+        && get(/databases/$(database)/documents/user_flags/$(uid)).data.suspended == true;
+    }
+```
+
+وبعدها في قواعد `users` المنشورة عندك، زوّد `&& !pnlSuspended(uid)` على أول شرط في:
+`allow create` و`allow update` بتاعة `match /users/{uid}`، وكذلك `allow create, update` في `state` و`solved` و`test_attempts`.
+
+النتيجة: الحساب الموقوف يقدر يفتح التطبيق ويقرأ، لكن النقط والتقدم ومحاولات الامتحانات مش هتتسجل. رسالة «حسابك موقوف» جوّه التطبيق محتاجة تحديث نسخة — مش موجودة في 2.5.7.
+
+---
+
+## بعد النشر
+
+1. **مالك أول مرة:** Firebase Console ← Firestore ← `admins` ← Add document، الـID = `LF4cnHUMgfNqjh3y1ekVcAKQ6z73`، والحقول:
+   الحد الأدنى المطلوب: `role` = `owner` (string) وبس. لو حبيت تضيف `email` و`name` و`active` (boolean true) بيظهروا في صفحة الأدمنز؛ ولو مش موجودين، اللوحة بتاخد الإيميل من حساب الدخول وتعتبر الحساب مفعّل.
+2. **أدمن جديد:** من اللوحة ← الأدمنز ← الإيميل + الدور. الشخص لازم يكون له حساب Firebase Authentication الأول.
+3. **ممنوع:** أي حد يعمل لنفسه صلاحية. إنشاء مستند `admins` مسموح بس من المالك، أو من دعوة المالك بالإيميل.

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0B1730">
+<title>بكالوريانا · لوحة الإدارة</title>
+<link rel="icon" type="image/png" href="assets/img/favicon.png">
+<link rel="apple-touch-icon" href="assets/img/favicon.png">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body>
+
+<div id="boot">
+  <img src="assets/img/logo.png" alt="بكالوريانا">
+  <div class="bname">بكالوريانا · لوحة الإدارة</div>
+  <div class="spinner"></div>
+</div>
+
+<!-- ============ تسجيل الدخول ============ -->
+<div id="view-login" class="auth-wrap hidden">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <img src="assets/img/logo.png" alt="بكالوريانا">
+      <h1>لوحة إدارة بكالوريانا</h1>
+      <p>الدخول لفريق الإدارة فقط</p>
+    </div>
+
+    <div id="login-alert" class="alert error hidden"></div>
+
+    <form id="login-form" autocomplete="on">
+      <div class="field">
+        <label for="login-email">الإيميل</label>
+        <input id="login-email" class="input" type="email" inputmode="email" dir="ltr"
+               autocomplete="username" placeholder="name@example.com" required>
+      </div>
+      <div class="field">
+        <label for="login-password">كلمة السر</label>
+        <div class="pw-wrap">
+          <input id="login-password" class="input" type="password" autocomplete="current-password"
+                 placeholder="••••••••" required>
+          <button type="button" class="pw-toggle" id="pw-toggle" aria-label="إظهار كلمة السر">👁</button>
+        </div>
+      </div>
+      <button class="btn block" type="submit" id="login-submit">دخول</button>
+    </form>
+
+    <div class="auth-foot">
+      <button class="linkbtn" id="forgot">نسيت كلمة السر؟</button>
+      <div>الحسابات بتتعمل من Firebase Console — مفيش تسجيل حساب جديد من هنا.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ اللوحة ============ -->
+<div id="view-app" class="hidden">
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/img/logo.png" alt="">
+      <div>
+        <div class="t1">لوحة إدارة بكالوريانا</div>
+        <div class="t2">منصة bakaloriana.github.io</div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="who">
+      <span id="who-role" class="role-chip"></span>
+      <span id="who-email" class="mono"></span>
+    </div>
+    <button class="btn ghost sm" id="logout" title="تسجيل الخروج">خروج</button>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="nav"></aside>
+    <section class="content" id="content"></section>
+  </div>
+</div>
+
+<!-- ============ شاشة مفيش صلاحية ============ -->
+<div id="view-noaccess" class="auth-wrap hidden">
+  <div class="auth-card" style="max-width:520px">
+    <div class="auth-logo">
+      <img src="assets/img/logo.png" alt="بكالوريانا">
+      <h1>الحساب ده مش أدمن</h1>
+      <p>سجّلت دخول صح، بس مفيش صلاحية إدارة على الحساب ده</p>
+    </div>
+    <div class="alert info">
+      ابعت البيانات اللي تحت للمالك عشان يضيفك. أول ما يضيفك، اعمل تحديث للصفحة وهتشتغل معاك.
+    </div>
+    <div class="kv">
+      <div class="k">الإيميل</div>
+      <div class="v"><span id="na-email" class="mono"></span><button class="copy-mini" data-copy="na-email">نسخ</button></div>
+      <div class="k">UID</div>
+      <div class="v"><span id="na-uid" class="mono"></span><button class="copy-mini" data-copy="na-uid">نسخ</button></div>
+    </div>
+    <div id="na-hint" class="alert warn small hidden"></div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap">
+      <button class="btn ghost" id="na-retry">جرّب تاني</button>
+      <button class="btn" id="na-logout">تسجيل الخروج</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+
+<script src="assets/js/config.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/core.js"></script>
+<script src="assets/js/activation.js"></script>
+<script src="assets/js/students.js"></script>
+<script src="assets/js/settings.js"></script>
+<script src="assets/js/audit.js"></script>
+</body>
+</html>
