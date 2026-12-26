@@ -120,6 +120,12 @@
 
   /* ---------------- صلاحيات ---------------- */
   function role() { return (state.admin && state.admin.fields.role) || ''; }
+
+  /** الحساب نشط إلا لو فيه active === false صريح. غياب الحقل = نشط. */
+  function isActiveAdmin(doc) {
+    if (!doc || !doc.fields) return false;
+    return doc.fields.active !== false;
+  }
   function can(what) {
     const r = role();
     if (!r) return false;
@@ -271,7 +277,7 @@
     document.getElementById('na-uid').textContent = state.session.uid || '';
     const hint = document.getElementById('na-hint');
     if (info && info.inactive) {
-      hint.textContent = 'المستند موجود بس مش مفعّل: لازم يكون فيه active = true (من Firebase Console).';
+      hint.textContent = 'المستند فيه active = false — يعني الحساب متوقف صريح. المالك يرجّعه true من Firebase Console.';
       hint.classList.remove('hidden');
     } else if (info && info.noRole) {
       hint.textContent = 'المستند موجود بس الدور مش مظبوط: role لازم تكون owner أو admin أو support.';
@@ -349,7 +355,7 @@
       showNoAccess({ noRole: true });
       return;
     }
-    if (doc.fields.active === false) { showNoAccess({ inactive: true }); return; }
+    if (!isActiveAdmin(doc)) { showNoAccess({ inactive: true }); return; }
     state.admin = doc;
     // بصمة آخر ظهور (اختيارية — لو القواعد رفضت مفيش مشكلة)
     API.patch('admins/' + doc.id, { lastSeenAt: new Date().toISOString() }, ['lastSeenAt']).catch(() => {});
@@ -369,6 +375,41 @@
     el.textContent = msg;
     content.insertBefore(el, content.firstChild);
     setTimeout(() => { if (el.parentNode) el.remove(); }, 9000);
+  }
+
+  /** شريط تشخيص دائم (لحد ما يتقفل) بيعرض أرقام حقيقية من التوكن والخطأ. */
+  function logFailureBar(info) {
+    const content = document.getElementById('content');
+    if (!content) return;
+    const old = document.getElementById('warn-bar');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.id = 'warn-bar';
+    el.className = 'alert warn';
+    el.style.marginBottom = '12px';
+    el.style.fontSize = '13px';
+    const rows = (info.lines || []).map((l) =>
+      '<div class="mono" style="font-size:11.5px;direction:ltr;text-align:left;margin-top:4px;word-break:break-all">' +
+      esc(l) + '</div>'
+    ).join('');
+    el.innerHTML =
+      '<div style="display:flex;gap:10px;align-items:flex-start">' +
+        '<div style="flex:1">' +
+          '<b>' + esc(info.title) + '</b>' +
+          '<div style="margin-top:6px;line-height:1.8">' + esc(info.advice) + '</div>' +
+          rows +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:6px">' +
+          '<button class="btn ghost sm" id="warn-copy">نسخ</button>' +
+          '<button class="btn ghost sm" id="warn-close">إغلاق</button>' +
+        '</div>' +
+      '</div>';
+    content.insertBefore(el, content.firstChild);
+    el.querySelector('#warn-close').addEventListener('click', () => el.remove());
+    el.querySelector('#warn-copy').addEventListener('click', () => {
+      const text = info.title + '\n' + info.advice + '\n' + (info.lines || []).join('\n');
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('اتنسخ', 'ok'), () => {});
+    });
   }
 
   async function logAction(action, target, before, after, note) {
@@ -403,8 +444,7 @@
         await API.create('admin_log', base);
         return true;
       } catch (e2) {
-        // تشخيص: لو القراءة نفسها مرفوضة → الكوليكشن مش في القواعد المنشورة.
-        // لو القراءة شغالة والكتابة لأ → القاعدة موجودة والحقول هي المرفوضة.
+        // تشخيص: لو القراءة نفسها مرفوضة → الكوليكشن مش في القواعد. لو شغالة → الحقول.
         let diag = 'unknown';
         try {
           await API.list('admin_log', { pageSize: 1 });
@@ -412,13 +452,30 @@
         } catch (e3) {
           diag = (e3 && e3.status === 403) ? 'missing' : 'error';
         }
+        const c2 = API.claims();
+        const errLine = 'error: ' + ((e2 && e2.status) ? e2.status + ' ' : '') + ((e2 && e2.code) ? e2.code : ((e2 && e2.message) || '—'));
+        const lines = [
+          errLine,
+          'sent.byUid=' + byUid + ' (len ' + String(byUid || '').length + ')',
+          'sent.byEmail=' + (byEmail || '—'),
+          'token.user_id=' + ((c2 && (c2.user_id || c2.sub)) || '—'),
+          'token.email=' + ((c2 && c2.email) || '—'),
+          'admin_log list=' + diag,
+          'attempt=2 (minimal fields)'
+        ];
+        let advice;
         if (diag === 'missing') {
-          warnBar('سطر السجل مش بيتكتب: قواعد admin_log مش موجودة في القواعد المنشورة. الصق ملف القواعد كامل (rules_v7.txt) — الكتلة بتتقطع في اللصق لو اتنسخت بالإيد من الموبايل.');
+          advice = 'قواعد admin_log مش موجودة في النسخة المنشورة — الصق ملف القواعد كامل.';
         } else if (diag === 'readable') {
-          warnBar('سطر السجل مش بيتكتب رغم إن القاعدة موجودة — الحقول (byUid/byEmail) هي المرفوضة. ابعتها ليا وأنا أظبطها.');
+          advice = 'القاعدة موجودة والقراءة شغالة، والكتابة مرفوضة. فوق دي القيم اللي اتبعتت والقيم اللي في التوكن — لو متطابقة، ابعت الصورة دي.';
         } else {
-          warnBar('سطر السجل مش بيتكتب، ومقدرتش أحدد السبب (مشكلة اتصال). العملية نفسها تمت.');
+          advice = 'مقدرتش أقرا admin_log كمان (مشكلة اتصال أو صلاحية).';
         }
+        logFailureBar({
+          title: 'سطر السجل مش اتكتب — العملية نفسها تمت.',
+          advice: advice,
+          lines: lines
+        });
         return false;
       }
     }
@@ -530,6 +587,7 @@
     confirmDialog: confirmDialog,
     registerRoute: registerRoute,
     logAction: logAction,
+    isActiveAdmin: isActiveAdmin,
     warnBar: warnBar,
     publicIdOf: publicIdOf,
     aliasKeyOf: aliasKeyOf,

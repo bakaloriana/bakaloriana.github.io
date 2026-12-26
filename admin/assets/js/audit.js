@@ -213,7 +213,7 @@
           '<td class="mono small">' + esc(f.email || '—') + (self ? ' <span class="badge muted">إنت</span>' : '') + '</td>' +
           '<td>' + esc(f.name || '—') + '</td>' +
           '<td><span class="badge ' + (f.role === 'owner' ? 'plus' : 'free') + '">' + esc(BK.ROLE_NAMES[f.role] || f.role) + '</span></td>' +
-          '<td>' + (f.active === true ? '<span class="badge ok">شغال</span>' : '<span class="badge suspended">موقوف</span>') + '</td>' +
+          '<td>' + (BK.isActiveAdmin(d) ? '<span class="badge ok">شغال</span>' : '<span class="badge suspended">موقوف</span>') + '</td>' +
           '<td class="small muted nowrap">' + esc(f.lastSeenAt ? BK.relTime(f.lastSeenAt) : '—') + '</td>' +
           '<td><div class="actions">' +
             '<select class="select sm" data-role-for="' + esc(d.id) + '" style="width:auto;padding:5px 8px;font-size:12.5px"' + (self ? ' disabled' : '') + '>' +
@@ -221,8 +221,8 @@
                 '<option value="' + r + '"' + (f.role === r ? ' selected' : '') + '>' + esc(BK.ROLE_NAMES[r]) + '</option>'
               ).join('') +
             '</select>' +
-            '<button class="btn ' + (f.active === true ? 'ghost' : 'success') + ' sm" data-toggle="' + esc(d.id) + '"' + (self ? ' disabled' : '') + '>' +
-              (f.active === true ? 'إيقاف' : 'تفعيل') + '</button>' +
+            '<button class="btn ' + (BK.isActiveAdmin(d) ? 'ghost' : 'success') + ' sm" data-toggle="' + esc(d.id) + '"' + (self ? ' disabled' : '') + '>' +
+              (BK.isActiveAdmin(d) ? 'إيقاف' : 'تفعيل') + '</button>' +
             '<button class="btn danger sm" data-del="' + esc(d.id) + '"' + (self ? ' disabled' : '') + '>حذف</button>' +
           '</div></td>' +
         '</tr>';
@@ -264,10 +264,10 @@
         const uid = b.getAttribute('data-toggle');
         const doc = st.rows.find((r) => r.id === uid);
         if (!doc) return;
-        const next = doc.fields.active !== true;
+        const next = !BK.isActiveAdmin(doc);
         try {
           await API.patch('admins/' + uid, { active: next }, ['active']);
-          await BK.logAction('admin.update', null, { uid: uid, email: doc.fields.email, active: doc.fields.active === true }, { active: next });
+          await BK.logAction('admin.update', null, { uid: uid, email: doc.fields.email, active: BK.isActiveAdmin(doc) }, { active: next });
           doc.fields.active = next;
           renderAdmins();
           BK.toast(next ? 'الأدمن اتفعّل' : 'الأدمن اتوقف', 'ok');
@@ -282,7 +282,7 @@
         const uid = b.getAttribute('data-del');
         const doc = st.rows.find((r) => r.id === uid);
         if (!doc) return;
-        const owners = st.rows.filter((r) => r.fields.role === 'owner' && r.fields.active === true).length;
+        const owners = st.rows.filter((r) => r.fields.role === 'owner' && BK.isActiveAdmin(r)).length;
         if (doc.fields.role === 'owner' && owners <= 1) {
           BK.toast('مش قادر تحذف آخر مالك.', 'err');
           return;
