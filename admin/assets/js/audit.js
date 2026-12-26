@@ -209,9 +209,12 @@
       st.rows.map((d) => {
         const f = d.fields;
         const self = d.id === me;
+        // مستند المالك ممكن يكون فيه role بس: الإيميل والاسم بنجيبهم من الجلسة لنفسه
+        const rowEmail = f.email || (self && BK.state.session && BK.state.session.email) || '—';
+        const rowName = f.name || (self && BK.state.admin && BK.state.admin.fields.name) || '—';
         return '<tr>' +
-          '<td class="mono small">' + esc(f.email || '—') + (self ? ' <span class="badge muted">إنت</span>' : '') + '</td>' +
-          '<td>' + esc(f.name || '—') + '</td>' +
+          '<td class="mono small">' + esc(rowEmail) + (self ? ' <span class="badge muted">إنت</span>' : '') + '</td>' +
+          '<td>' + esc(rowName) + '</td>' +
           '<td><span class="badge ' + (f.role === 'owner' ? 'plus' : 'free') + '">' + esc(BK.ROLE_NAMES[f.role] || f.role) + '</span></td>' +
           '<td>' + (BK.isActiveAdmin(d) ? '<span class="badge ok">شغال</span>' : '<span class="badge suspended">موقوف</span>') + '</td>' +
           '<td class="small muted nowrap">' + esc(f.lastSeenAt ? BK.relTime(f.lastSeenAt) : '—') + '</td>' +
