@@ -109,20 +109,23 @@
             .then(function () { return true; })
             .catch(function () { return false; });
         },
-        // Delete every key under a folder prefix. The bundle cache is
-        // purged this way when a student is not an active subscriber.
+        // Deletes every key that starts with a prefix, in one transaction.
+        // Used to purge the paid-content cache without touching the
+        // student's own files.
         delPrefix: function (p) {
           return run('readwrite', function (s) {
             var req = s.openCursor();
             req.onsuccess = function () {
-              var c = req.result;
-              if (!c) return;
-              var k = String(c.key);
-              if (k === p || k.indexOf(p + '/') === 0) c.delete();
-              c.continue();
+              var cur = req.result;
+              if (!cur) return;
+              var key = String(cur.key);
+              if (key.indexOf(p) === 0) cur.delete();
+              cur.continue();
             };
-            return null;
-          }).then(function () { return true; }).catch(function () { return false; });
+            return req;
+          })
+            .then(function () { return true; })
+            .catch(function () { return false; });
         }
       };
     })();
