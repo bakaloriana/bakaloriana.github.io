@@ -217,6 +217,9 @@
             '<div id="act-adv-box" class="hidden small muted wrap-any mono" style="margin-top:6px;font-size:11.5px">' +
               'UID: ' + esc(doc.id) + '<button class="copy-mini" data-copy-val="' + esc(doc.id) + '">نسخ</button>' +
               (f.email ? '<br>الإيميل: ' + esc(f.email) : '') +
+              '<br>آخر فتح: ' + (BK.cairoFull(f.lastOpenAt) ? esc(BK.cairoFull(f.lastOpenAt)) + ' (القاهرة)' : '—') +
+              '<br>آخر تحديث للملف: ' + esc(BK.fmtDateTime(f.updatedAt)) +
+              '<br>أسبوع النقاط: ' + esc(f.weekId || '—') + ' · أسبوع النهارده: ' + esc(BK.weeklyInfo(f).now) +
             '</div>' +
           '</div>' +
           '<div style="text-align:left">' + statusLine + '</div>' +
@@ -224,8 +227,8 @@
         '<div class="stat-grid mt14" style="margin-bottom:0">' +
           '<div class="stat" style="box-shadow:none;border:1px solid var(--line)"><div class="k">السنة</div><div class="v" style="font-size:15px">' + esc(BK.YEAR_NAMES[f.year] || f.year || '—') + '</div></div>' +
           '<div class="stat" style="box-shadow:none;border:1px solid var(--line)"><div class="k">المسار</div><div class="v" style="font-size:15px">' + esc(BK.TRACK_NAMES[f.track] || f.track || '—') + '</div></div>' +
-          '<div class="stat" style="box-shadow:none;border:1px solid var(--line)"><div class="k">النقاط</div><div class="v" style="font-size:15px">' + (f.points || 0) + ' <span class="small muted">· أسبوعي ' + (f.weeklyPoints || 0) + '</span></div></div>' +
-          '<div class="stat" style="box-shadow:none;border:1px solid var(--line)"><div class="k">آخر نشاط</div><div class="v" style="font-size:15px">' + esc(BK.relTime(f.updatedAt)) + '</div></div>' +
+          '<div class="stat" style="box-shadow:none;border:1px solid var(--line)"><div class="k">النقاط</div><div class="v" style="font-size:15px">' + (f.points || 0) + ' <span class="small muted">· أسبوعي ' + BK.weeklyInfo(f).value + '</span></div></div>' +
+          '<div class="stat" style="box-shadow:none;border:1px solid var(--line)"><div class="k">آخر فتح</div><div class="v" style="font-size:15px">' + (BK.cairoFull(f.lastOpenAt) ? esc(BK.cairoFull(f.lastOpenAt)) : '<span class="muted">—</span>') + '</div></div>' +
         '</div>' +
       '</div>' +
 

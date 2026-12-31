@@ -191,6 +191,16 @@
     });
   }
 
+  /** الأسبوعي زي ما التطبيق بيعرضه: صفر لو الأسبوع المسجل مش أسبوع النهارده. */
+  function weeklyCell(f) {
+    const w = BK.weeklyInfo(f);
+    if (!w.hasWeek) return 'أسبوعي 0 <span class="muted">· مفيش أسبوع مسجل</span>';
+    if (w.stale) {
+      return 'أسبوعي 0 <span class="muted">· آخر أسبوع ' + esc(w.storedWeek) + ' (' + w.raw + ')</span>';
+    }
+    return 'أسبوعي ' + w.value + ' <span class="muted">· أسبوع ' + esc(w.storedWeek) + '</span>';
+  }
+
   function renderTable() {
     const host = document.getElementById('students-table');
     if (!host) return;
@@ -209,7 +219,7 @@
     const canSuspend = BK.can('students.suspend');
     host.innerHTML =
       '<div class="table-wrap"><table><thead><tr>' +
-        '<th>الطالب</th><th>السنة</th><th>المسار</th><th>النقاط</th><th>الخطة</th><th>آخر نشاط</th><th>إجراءات</th>' +
+        '<th>الطالب</th><th>السنة</th><th>المسار</th><th>النقاط</th><th>الخطة</th><th>آخر فتح</th><th>آخر تحديث للملف</th><th>إجراءات</th>' +
       '</tr></thead><tbody>' +
       rows.map((d) => {
         const f = d.fields;
@@ -225,8 +235,11 @@
             '<div class="cell-sub mono">الآي دي ' + esc(BK.publicIdOf(d.id)) + '</div></td>' +
           '<td class="nowrap">' + esc(BK.YEAR_NAMES[f.year] || f.year || '—') + '</td>' +
           '<td class="nowrap">' + esc(BK.TRACK_NAMES[f.track] || f.track || '—') + '</td>' +
-          '<td class="nowrap"><b>' + (f.points || 0) + '</b><div class="cell-sub">أسبوعي ' + (f.weeklyPoints || 0) + '</div></td>' +
+          '<td class="nowrap"><b>' + (f.points || 0) + '</b><div class="cell-sub">' + weeklyCell(f) + '</div></td>' +
           '<td class="nowrap">' + badge + exp + '</td>' +
+          '<td class="nowrap">' + (BK.cairoShort(f.lastOpenAt)
+            ? '<span title="' + esc(BK.cairoFull(f.lastOpenAt)) + ' (بتوقيت القاهرة)">' + esc(BK.cairoShort(f.lastOpenAt)) + '</span>'
+            : '<span class="muted">—</span>') + '</td>' +
           '<td class="nowrap">' + esc(BK.relTime(f.updatedAt)) + '</td>' +
           '<td><div class="actions">' +
             '<button class="btn ghost sm" data-act="details" data-uid="' + esc(d.id) + '">تفاصيل</button>' +
@@ -264,7 +277,7 @@
     const st = S();
     const shown = filteredRows().length;
     let text = 'معروض ' + shown + ' حساب';
-    if (st.mode === 'recent') text += ' · مرتبين بآخر نشاط';
+    if (st.mode === 'recent') text += ' · مرتبين بآخر تحديث للملف';
     if (st.mode === 'search') text += ' · نتيجة بحث';
     el.textContent = text;
   }
@@ -294,10 +307,17 @@
           '<div class="k">UID</div><div class="v mono" style="font-size:12px">' + esc(doc.id) + '<button class="copy-mini" data-copyv="' + esc(doc.id) + '">نسخ</button></div>' +
           '<div class="k">السنة</div><div class="v">' + esc(BK.YEAR_NAMES[f.year] || f.year || '—') + '</div>' +
           '<div class="k">المسار</div><div class="v">' + esc(BK.TRACK_NAMES[f.track] || f.track || '—') + '</div>' +
-          '<div class="k">النقاط</div><div class="v">' + (f.points || 0) + ' (الأسبوع: ' + (f.weeklyPoints || 0) + ' · ' + esc(f.weekId || '') + ')</div>' +
+          '<div class="k">النقاط</div><div class="v">' + (f.points || 0) + '</div>' +
+          '<div class="k">نقاط الأسبوع</div><div class="v">' + BK.weeklyInfo(f).value +
+            (BK.weeklyInfo(f).stale
+              ? ' <span class="small muted">(أسبوع ' + esc(BK.weeklyInfo(f).storedWeek || '—') + ' فيه ' + BK.weeklyInfo(f).raw + ' — مش أسبوع النهارده ' + esc(BK.weeklyInfo(f).now) + ')</span>'
+              : ' <span class="small muted">(أسبوع ' + esc(BK.weeklyInfo(f).now) + ')</span>') + '</div>' +
           '<div class="k">الخطة</div><div class="v">' + esc(ps.label) + (f.planExpiry ? ' · لحد ' + esc(BK.fmtDate(f.planExpiry)) : (ps.key === 'plus' ? ' · مفتوح' : '')) + '</div>' +
           '<div class="k">الحالة</div><div class="v">' + (suspended ? '<span class="badge suspended">موقوف</span>' + (flag.reason ? ' <span class="small muted">(' + esc(flag.reason) + ')</span>' : '') : '<span class="badge ok">نشط</span>') + '</div>' +
-          '<div class="k">آخر نشاط</div><div class="v">' + esc(BK.fmtDateTime(f.updatedAt)) + '</div>' +
+          '<div class="k">آخر فتح</div><div class="v">' + (BK.cairoFull(f.lastOpenAt)
+            ? esc(BK.cairoFull(f.lastOpenAt)) + ' <span class="small muted">(بتوقيت القاهرة)</span>'
+            : '<span class="muted">—</span>') + '</div>' +
+          '<div class="k">آخر تحديث للملف</div><div class="v">' + esc(BK.fmtDateTime(f.updatedAt)) + '</div>' +
         '</div>',
       foot:
         (ps.key === 'plus'
@@ -481,8 +501,9 @@
             const rows = await scanAll(() => true, (n, hits) => {
               status.textContent = 'بنجمع البيانات… ' + n + ' حساب';
             });
-            const header = ['الاسم', 'الآي دي', 'UID', 'السنة', 'المسار', 'النقاط', 'نقاط الأسبوع', 'الأسبوع',
-              'الخطة', 'تاريخ الانتهاء', 'موقوف', 'سبب الإيقاف', 'آخر نشاط'];
+            const header = ['الاسم', 'الآي دي', 'UID', 'السنة', 'المسار', 'النقاط',
+              'نقاط الأسبوع (المعروض)', 'نقاط الأسبوع (المخزنة)', 'أسبوع النقاط', 'أسبوع النهارده',
+              'الخطة', 'تاريخ الانتهاء', 'موقوف', 'سبب الإيقاف', 'آخر فتح (القاهرة)', 'آخر تحديث للملف'];
             const lines = [header.map(csvCell).join(',')];
             for (const d of rows) {
               const f = d.fields;
@@ -490,10 +511,11 @@
               lines.push([
                 f.alias || '', BK.publicIdOf(d.id), d.id,
                 BK.YEAR_NAMES[f.year] || f.year || '', BK.TRACK_NAMES[f.track] || f.track || '',
-                f.points || 0, f.weeklyPoints || 0, f.weekId || '',
+                f.points || 0, BK.weeklyInfo(f).value, BK.weeklyInfo(f).raw,
+                f.weekId || '', BK.weeklyInfo(f).now,
                 (f.plan || 'free'), f.planExpiry || '',
                 flag.suspended ? 'نعم' : 'لا', flag.reason || '',
-                f.updatedAt || ''
+                BK.cairoIso(f.lastOpenAt), f.updatedAt || ''
               ].map(csvCell).join(','));
             }
             const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });

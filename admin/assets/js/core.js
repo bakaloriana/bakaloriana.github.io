@@ -74,24 +74,113 @@
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
+  /** بيقرا التواريخ بشكل موحّد: ISO (Z/offset) أو الشكل القديم 'yyyy-MM-dd HH:mm:ss' (بتوقيت الجهاز). */
+  function parseTs(v) {
+    if (!v) return null;
+    const t = String(v).trim();
+    const legacy = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/.exec(t);
+    if (legacy) {
+      return new Date(+legacy[1], +legacy[2] - 1, +legacy[3], +legacy[4], +legacy[5], +legacy[6]);
+    }
+    const d = new Date(t);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  /** نفس currentWeekId في التطبيق (auth_service.dart): yyyy + رقم الأسبوع من ١ يناير. */
+  function currentWeekId(d) {
+    const now = d || new Date();
+    const first = new Date(now.getFullYear(), 0, 1);
+    const days = Math.floor((now - first) / 86400000);
+    const wd = first.getDay() === 0 ? 7 : first.getDay();
+    const week = Math.floor((days + wd - 1) / 7) + 1;
+    return String(now.getFullYear()) + String(week).padStart(2, '0');
+  }
+
+  /** أسبوع الطالب: التطبيق بيعتبر الأسبوعي صفر لو weekId مش أسبوع النهارده. */
+  function weeklyInfo(fields) {
+    const f = fields || {};
+    const now = currentWeekId();
+    const storedWeek = String(f.weekId || '');
+    const raw = Number(f.weeklyPoints || 0) || 0;
+    const hasWeek = storedWeek.length > 0;
+    const stale = !hasWeek || storedWeek !== now;
+    return {
+      now: now,
+      storedWeek: storedWeek,
+      hasWeek: hasWeek,
+      raw: raw,
+      stale: stale,
+      value: stale ? 0 : raw
+    };
+  }
+
+
+  /* ---------- توقيت القاهرة للطوابع الزمنية (Firestore Timestamp) ---------- */
+  const TZ = 'Africa/Cairo';
+  const ISO_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+  /** بيقبل بس Firestore Timestamp (ISO فيه منطقة زمنية). أي شكل تاني = null. */
+  function parseTimestampStrict(v) {
+    if (!v) return null;
+    const t = String(v).trim();
+    if (!ISO_TS.test(t)) return null;
+    const d = new Date(t);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function cairoParts(ts) {
+    const d = parseTimestampStrict(ts);
+    if (!d) return null;
+    const f = new Intl.DateTimeFormat('en-GB', {
+      timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+    const p = {};
+    f.formatToParts(d).forEach((x) => { p[x.type] = x.value; });
+    return {
+      day: p.day, month: p.month, year: p.year, hour: p.hour === '24' ? '00' : p.hour, minute: p.minute
+    };
+  }
+
+  /** نص قصير للعمود: 31/12 · 10:28 (بتوقيت القاهرة). */
+  function cairoShort(ts) {
+    const p = cairoParts(ts);
+    if (!p) return '';
+    return p.day + '/' + p.month + ' · ' + p.hour + ':' + p.minute;
+  }
+
+  /** نص كامل: 31/12/2026 · 10:28. */
+  function cairoFull(ts) {
+    const p = cairoParts(ts);
+    if (!p) return '';
+    return p.day + '/' + p.month + '/' + p.year + ' · ' + p.hour + ':' + p.minute;
+  }
+
+  /** للـCSV: 2026-12-31 10:28 (بتوقيت القاهرة). */
+  function cairoIso(ts) {
+    const p = cairoParts(ts);
+    if (!p) return '';
+    return p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute;
+  }
+
   function fmtDate(iso) {
     if (!iso) return '—';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return String(iso);
+    const d = parseTs(iso);
+    if (!d) return String(iso);
     return pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear();
   }
 
   function fmtDateTime(iso) {
     if (!iso) return '—';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return String(iso);
+    const d = parseTs(iso);
+    if (!d) return String(iso);
     return fmtDate(iso) + ' · ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
 
   function relTime(iso) {
     if (!iso) return '—';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return '—';
+    const d = parseTs(iso);
+    if (!d) return '—';
     const diff = Date.now() - d.getTime();
     const m = Math.floor(diff / 60000);
     if (m < 1) return 'دلوقتي';
@@ -592,6 +681,13 @@
     publicIdOf: publicIdOf,
     aliasKeyOf: aliasKeyOf,
     planState: planState,
+    parseTs: parseTs,
+    parseTimestampStrict: parseTimestampStrict,
+    cairoShort: cairoShort,
+    cairoFull: cairoFull,
+    cairoIso: cairoIso,
+    currentWeekId: currentWeekId,
+    weeklyInfo: weeklyInfo,
     fmtDate: fmtDate,
     fmtDateTime: fmtDateTime,
     relTime: relTime,
